@@ -25,6 +25,10 @@ class ShenzhenSolitaireSolver(BaseSolver):
     def minigame_name(self) -> str:
         return "Shenzhen Solitaire"
 
+    @property
+    def window_patterns(self) -> tuple[str, ...]:
+        return ("shenzhen i/o", "shenzhen")
+
     def solve_once(
         self,
         controller: SolverController,

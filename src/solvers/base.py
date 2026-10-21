@@ -31,6 +31,11 @@ class BaseSolver(ABC):
     def display_name(self) -> str:
         return f"{self.game_title} — {self.minigame_name}"
 
+    @property
+    def window_patterns(self) -> tuple[str, ...]:
+        """Lowercase substrings matching the macOS application/window name."""
+        return (self.game_title.lower(),)
+
     @abstractmethod
     def solve_once(
         self,

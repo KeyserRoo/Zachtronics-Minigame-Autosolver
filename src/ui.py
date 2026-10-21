@@ -248,6 +248,12 @@ def _run_solver_screen(
             attempt = prog.current_attempt if prog is not None else 1
             ratio = prog.attempt_progress if prog is not None else 0.0
             global_ok = prog.global_hotkey_active if prog is not None else False
+            paused = prog.is_paused_for_focus if prog is not None else True
+            focus_status = (
+                prog.focus_status
+                if (prog is not None and prog.focus_status)
+                else "Checking active window..."
+            )
 
             _safe_addstr(stdscr, 3, 2, f"Target Finishes : {target_str}")
             _safe_addstr(
@@ -259,14 +265,22 @@ def _run_solver_screen(
                 curses.color_pair(3) | curses.A_BOLD,
             )
 
+            focus_attr = (
+                curses.color_pair(4) | curses.A_BOLD
+                if paused
+                else curses.color_pair(3) | curses.A_BOLD
+            )
+            _safe_addstr(stdscr, 6, 2, f"Window Safety   : {focus_status}", focus_attr)
+
             bar_width = 24
             filled = int(round(ratio * bar_width))
             bar = "█" * filled + "░" * (bar_width - filled)
+            state_tag = "PAUSED" if paused else "2.0s stub"
             _safe_addstr(
                 stdscr,
-                6,
+                8,
                 2,
-                f"Solving Game #{attempt}: [{bar}] {int(ratio * 100):3d}% (2.0s stub)",
+                f"Solving Game #{attempt}: [{bar}] {int(ratio * 100):3d}% ({state_tag})",
             )
 
             hotkey_status = (
@@ -274,10 +288,10 @@ def _run_solver_screen(
                 if global_ok
                 else "TERMINAL ONLY (grant Accessibility permission for global ESC)"
             )
-            _safe_addstr(stdscr, 8, 2, f"Global ESC Hook : {hotkey_status}")
+            _safe_addstr(stdscr, 10, 2, f"Global ESC Hook : {hotkey_status}")
             _safe_addstr(
                 stdscr,
-                10,
+                12,
                 2,
                 "Press [ESC], [Q], or [Ctrl+C] at any time to interrupt and return to selector.",
                 curses.color_pair(4) | curses.A_BOLD,

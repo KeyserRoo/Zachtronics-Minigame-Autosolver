@@ -25,6 +25,10 @@ class SigmarsGardenSolver(BaseSolver):
     def minigame_name(self) -> str:
         return "Sigmar's Garden"
 
+    @property
+    def window_patterns(self) -> tuple[str, ...]:
+        return ("opus magnum", "lightning")
+
     def solve_once(
         self,
         controller: SolverController,
