@@ -5,27 +5,21 @@ import time
 from collections.abc import Sequence
 
 from controller import SolverController, WindowSnapshot
-from main import main
-from solvers import SOLVERS, get_solver
+from solvers import SOLVERS
 
 
 def test_explicit_solver_registry() -> None:
-    keys = [s.key for s in SOLVERS]
-    assert keys == ["shenzhen", "opus"]
-    assert get_solver("shenzhen") is not None
-    assert get_solver("opus") is not None
-    assert get_solver("unknown") is None
+    titles = [s.game_title for s in SOLVERS]
+    assert titles == ["SHENZHEN I/O", "Opus Magnum"]
 
 
 def test_controller_finite_runs() -> None:
     controller = SolverController(stub_solve_seconds=0.05, dry_run_wait_seconds=0.05)
-    solver = get_solver("shenzhen")
-    assert solver is not None
+    solver = SOLVERS[0]
 
     summary = controller.run_session(
         solver=solver,
         target_runs=3,
-        enable_global_esc=False,
         enforce_window_focus=False,
     )
     assert summary.completed_runs == 3
@@ -35,8 +29,7 @@ def test_controller_finite_runs() -> None:
 
 def test_controller_unlimited_interrupted() -> None:
     controller = SolverController(stub_solve_seconds=0.05, dry_run_wait_seconds=0.05)
-    solver = get_solver("opus")
-    assert solver is not None
+    solver = SOLVERS[1]
 
     stop_event = threading.Event()
 
@@ -50,7 +43,6 @@ def test_controller_unlimited_interrupted() -> None:
         solver=solver,
         target_runs=None,
         stop_event=stop_event,
-        enable_global_esc=False,
         enforce_window_focus=False,
     )
     assert summary.interrupted is True
@@ -74,8 +66,7 @@ def test_waits_for_focus_at_start_and_captures_pid() -> None:
         dry_run_wait_seconds=0.05,
         window_inspector=fake_inspector,
     )
-    solver = get_solver("shenzhen")
-    assert solver is not None
+    solver = SOLVERS[0]
 
     def simulate_user_alt_tab() -> None:
         time.sleep(0.12)
@@ -87,7 +78,6 @@ def test_waits_for_focus_at_start_and_captures_pid() -> None:
         solver=solver,
         target_runs=1,
         on_status=lambda _c, msg: statuses.append(msg),
-        enable_global_esc=False,
         enforce_window_focus=True,
     )
     assert any("Waiting for SHENZHEN I/O" in s for s in statuses)
@@ -112,21 +102,15 @@ def test_dry_run_countdown_when_game_not_open() -> None:
         dry_run_wait_seconds=0.12,
         window_inspector=fake_inspector,
     )
-    solver = get_solver("opus")
-    assert solver is not None
+    solver = SOLVERS[1]
 
     summary = controller.run_session(
         solver=solver,
         target_runs=1,
         on_status=lambda _c, msg: statuses.append(msg),
-        enable_global_esc=False,
         enforce_window_focus=True,
     )
     assert any("starting stub dry-run" in s for s in statuses)
     assert controller.active_game_pid is None
     assert summary.completed_runs == 1
     assert summary.interrupted is False
-
-
-def test_cli_list_flag() -> None:
-    assert main(["--list"]) == 0

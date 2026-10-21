@@ -4,7 +4,6 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from types import TracebackType
 from typing import Any
 
 from solvers.base import BaseSolver
@@ -90,47 +89,8 @@ class RunSummary:
         )
 
 
-class GlobalEscListener:
-    """Listens globally for the ESC key (even when the game window is focused)."""
-
-    def __init__(self, stop_event: threading.Event) -> None:
-        self._stop_event = stop_event
-        self._listener: Any = None
-
-    def __enter__(self) -> GlobalEscListener:
-        try:
-            from pynput import keyboard
-
-            def on_press(key: Any) -> bool | None:
-                if key == keyboard.Key.esc:
-                    self._stop_event.set()
-                    return False
-                return None
-
-            listener = keyboard.Listener(on_press=on_press)
-            listener.daemon = True
-            listener.start()
-            self._listener = listener
-        except Exception:
-            self._listener = None
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        if self._listener is not None:
-            try:
-                self._listener.stop()
-            except Exception:
-                pass
-            self._listener = None
-
-
 class SolverController:
-    """Shared controller: waits for game window at start, sends PID-targeted clicks, handles ESC."""
+    """Shared controller: waits for game window at start and sends PID-targeted clicks."""
 
     def __init__(
         self,
@@ -151,7 +111,6 @@ class SolverController:
         import Quartz
 
         point = (float(x), float(y))
-        Quartz.CGWarpMouseCursorPosition(point)
         down = Quartz.CGEventCreateMouseEvent(
             None, Quartz.kCGEventLeftMouseDown, point, Quartz.kCGMouseButtonLeft
         )
@@ -162,7 +121,7 @@ class SolverController:
         Quartz.CGEventPostToPid(target_pid, up)
 
     def stub_solve_once(self, stop_event: threading.Event) -> bool:
-        """Controller-level stub: simulates solving 1 game in 2.0s (or stops immediately on ESC)."""
+        """Controller-level stub: simulates solving 1 game in 2.0s (or stops immediately)."""
         return not stop_event.wait(timeout=max(0.01, self.stub_solve_seconds))
 
     def _wait_to_start(
@@ -209,21 +168,16 @@ class SolverController:
         target_runs: int | None = None,
         stop_event: threading.Event | None = None,
         on_status: Callable[[int, str], None] | None = None,
-        enable_global_esc: bool = True,
         enforce_window_focus: bool = True,
     ) -> RunSummary:
-        """Wait for game in front (or 10s dry-run), then run `solver` until `target_runs` or ESC."""
+        """Wait for game in front (or 10s dry-run), then run `solver` until done or stopped."""
         if stop_event is None:
             stop_event = threading.Event()
 
         start_time = time.monotonic()
         completed = 0
 
-        def _execute() -> None:
-            nonlocal completed
-            if enforce_window_focus and not self._wait_to_start(solver, stop_event, on_status):
-                return
-
+        if not enforce_window_focus or self._wait_to_start(solver, stop_event, on_status):
             mode = (
                 f"PID {self.active_game_pid}"
                 if self.active_game_pid is not None
@@ -240,12 +194,6 @@ class SolverController:
                     completed += 1
                 else:
                     break
-
-        if enable_global_esc:
-            with GlobalEscListener(stop_event):
-                _execute()
-        else:
-            _execute()
 
         elapsed = time.monotonic() - start_time
         interrupted = stop_event.is_set() or (

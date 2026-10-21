@@ -13,10 +13,6 @@ class SigmarsGardenSolver(BaseSolver):
     """Isolated solver for Opus Magnum — Sigmar's Garden."""
 
     @property
-    def key(self) -> str:
-        return "opus"
-
-    @property
     def game_title(self) -> str:
         return "Opus Magnum"
 

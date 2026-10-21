@@ -6,10 +6,9 @@ Are you achievement hunter? Do you love zachtronics games? Are you tired after 2
 
 ## Requirements & Platform
 
-- **macOS only**: Uses macOS Quartz (`CGWindowListCopyWindowInfo` and `CGEventPostToPid`) to detect the active game window, send mouse inputs directly to the game process PID, and listen globally for `ESC` to stop the solver at any time.
+- **macOS only**: Uses macOS Quartz (`CGWindowListCopyWindowInfo` and `CGEventPostToPid`) to detect the active game window and send mouse inputs directly to the game process PID.
 - **Python 3.10+**
 - **`make`** *(strongly recommended)*: Handles virtual environment creation (`.venv`), dependency installation, incremental linting/type-checking, and launching automatically.
-- **macOS Accessibility Permission**: Grant your terminal app Accessibility / Input Monitoring permission in **System Settings → Privacy & Security** so the global `ESC` kill-switch works while the game window is focused.
 
 ---
 
@@ -32,21 +31,7 @@ You can also double-click **`start.command`** in Finder on macOS.
 1. **Select a Minigame**: Use `↑`/`↓` arrow keys (or number keys) in the terminal menu and press `Enter`.
 2. **Set Target Finishes**: Enter how many games you want the solver to win (e.g. `100`), or leave blank and press `Enter` for **Unlimited (`∞`)**.
 3. **Focus the Game**: `Cmd+Tab` into the open Zachtronics game window—the solver waits until the game window is in front before starting.
-4. **Stop Anytime**: Press **`ESC`** at any time (even while inside the game window) to stop the solver and return to the level selector menu.
-
----
-
-## Direct CLI Options
-
-You can also pass arguments to skip the initial menu or list available solvers:
-
-```bash
-# List registered solver keys
-make run ARGS="--list"
-
-# Launch a specific solver directly for 10 wins
-make run ARGS="shenzhen -n 10"
-```
+4. **Stop Anytime**: Since clicks are sent only to the game's PID, you can safely `Cmd+Tab` back to the terminal and press **`ESC`**, **`Q`**, or **`Ctrl+C`** to stop the solver and return to the level selector menu.
 
 ---
 

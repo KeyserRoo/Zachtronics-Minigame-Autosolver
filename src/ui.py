@@ -77,7 +77,7 @@ def _select_solver_screen(
         for idx, solver in enumerate(solvers):
             is_sel = idx == selected_idx
             prefix = " ▶ " if is_sel else "   "
-            label = f"{prefix}{idx + 1}. {solver.display_name}  [{solver.key}] "
+            label = f"{prefix}{idx + 1}. {solver.display_name} "
             attr = curses.color_pair(2) | curses.A_BOLD if is_sel else curses.A_NORMAL
             _safe_addstr(stdscr, row + idx, 2, label, attr)
 
@@ -240,7 +240,7 @@ def _run_solver_screen(
                 stdscr,
                 8,
                 2,
-                "Press [ESC] (in any window), [Q], or [Ctrl+C] to stop and return to selector.",
+                "Press [ESC], [Q], or [Ctrl+C] in terminal to stop and return to selector.",
             )
             stdscr.refresh()
 
@@ -257,8 +257,6 @@ def _run_solver_screen(
 def run_interactive_selector(
     controller: SolverController,
     solvers: Sequence[BaseSolver],
-    initial_solver: BaseSolver | None = None,
-    initial_target_runs: int | None = None,
 ) -> None:
     """Launch the alternate-buffer terminal REPL for selecting and running minigame solvers."""
 
@@ -271,15 +269,6 @@ def run_interactive_selector(
 
         selected_idx = 0
         last_summary: RunSummary | None = None
-
-        if initial_solver is not None:
-            for i, s in enumerate(solvers):
-                if s.key == initial_solver.key:
-                    selected_idx = i
-                    break
-            last_summary = _run_solver_screen(
-                stdscr, controller, initial_solver, initial_target_runs
-            )
 
         while True:
             try:

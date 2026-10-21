@@ -26,9 +26,9 @@ SRC = $(shell find src tests -name '*.py' 2>/dev/null) pyproject.toml
 	$(BIN)/mypy src tests
 	@touch $@
 
-# Runs the main entrypoint (pass optional CLI flags via ARGS="...")
+# Runs the main entrypoint
 run: .check-stamp
-	$(BIN)/python src/main.py $(ARGS)
+	$(BIN)/python src/main.py
 
 check: .check-stamp
 

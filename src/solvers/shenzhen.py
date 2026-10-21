@@ -13,10 +13,6 @@ class ShenzhenSolitaireSolver(BaseSolver):
     """Isolated solver for SHENZHEN I/O — Shenzhen Solitaire."""
 
     @property
-    def key(self) -> str:
-        return "shenzhen"
-
-    @property
     def game_title(self) -> str:
         return "SHENZHEN I/O"
 

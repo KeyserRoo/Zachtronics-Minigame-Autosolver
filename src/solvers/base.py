@@ -13,11 +13,6 @@ class BaseSolver(ABC):
 
     @property
     @abstractmethod
-    def key(self) -> str:
-        """Short CLI identifier (e.g., 'shenzhen')."""
-
-    @property
-    @abstractmethod
     def game_title(self) -> str:
         """Parent Zachtronics game title (e.g., 'SHENZHEN I/O')."""
 
