@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -41,7 +40,6 @@ class BaseSolver(ABC):
         self,
         controller: SolverController,
         stop_event: threading.Event,
-        on_tick: Callable[[float], None] | None = None,
     ) -> bool:
         """Execute a single full game solve.
 

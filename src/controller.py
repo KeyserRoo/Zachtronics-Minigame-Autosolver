@@ -15,73 +15,61 @@ DEFAULT_DRY_RUN_WAIT_SECONDS = 10.0
 
 @dataclass(frozen=True)
 class WindowSnapshot:
-    game_is_running: bool
+    game_pid: int | None
     game_is_focused: bool
     frontmost_app: str
 
+    @property
+    def game_is_running(self) -> bool:
+        return self.game_pid is not None
+
 
 def inspect_macos_windows(patterns: Sequence[str]) -> WindowSnapshot:
-    """Query macOS WindowServer live via Quartz to check if the target game is open and focused."""
+    """Check if the target game is open (grabbing its PID) and whether its window is in front."""
     normalized = tuple(p.lower() for p in patterns if p)
     try:
         import Quartz
 
-        on_screen = Quartz.CGWindowListCopyWindowInfo(
+        windows = Quartz.CGWindowListCopyWindowInfo(
             Quartz.kCGWindowListOptionOnScreenOnly
             | Quartz.kCGWindowListExcludeDesktopElements,
             Quartz.kCGNullWindowID,
         )
-        all_windows = Quartz.CGWindowListCopyWindowInfo(
-            Quartz.kCGWindowListOptionAll,
-            Quartz.kCGNullWindowID,
-        )
     except Exception:
-        return WindowSnapshot(
-            game_is_running=False,
-            game_is_focused=False,
-            frontmost_app="Unknown",
-        )
+        return WindowSnapshot(game_pid=None, game_is_focused=False, frontmost_app="Unknown")
 
     def _matches(win: Any) -> bool:
         owner = str(win.get("kCGWindowOwnerName") or "").lower()
         title = str(win.get("kCGWindowName") or "").lower()
         return any(pat in owner or pat in title for pat in normalized)
 
-    frontmost_app = "Desktop"
+    frontmost_app: str | None = None
     game_is_focused = False
+    game_pid: int | None = None
 
-    if on_screen:
-        for win in on_screen:
-            if win.get("kCGWindowLayer") == 0:
-                owner_raw = str(win.get("kCGWindowOwnerName") or "Unknown")
-                frontmost_app = owner_raw
-                game_is_focused = _matches(win)
+    for win in windows or ():
+        if win.get("kCGWindowLayer") != 0:
+            continue
+
+        if frontmost_app is None:
+            frontmost_app = str(win.get("kCGWindowOwnerName") or "Unknown")
+            if _matches(win):
+                game_is_focused = True
+                raw_pid = win.get("kCGWindowOwnerPID")
+                game_pid = int(raw_pid) if raw_pid is not None else None
                 break
 
-    game_is_running = game_is_focused
-    if not game_is_running and all_windows:
-        for win in all_windows:
-            if win.get("kCGWindowLayer") == 0 and _matches(win):
-                game_is_running = True
+        if _matches(win):
+            raw_pid = win.get("kCGWindowOwnerPID")
+            if raw_pid is not None:
+                game_pid = int(raw_pid)
                 break
 
     return WindowSnapshot(
-        game_is_running=game_is_running,
+        game_pid=game_pid,
         game_is_focused=game_is_focused,
-        frontmost_app=frontmost_app,
+        frontmost_app=frontmost_app or "Desktop",
     )
-
-
-@dataclass(frozen=True)
-class RunProgress:
-    solver: BaseSolver
-    completed_runs: int
-    target_runs: int | None  # None means Unlimited
-    current_attempt: int
-    attempt_progress: float  # 0.0 to 1.0 within the current solve
-    global_hotkey_active: bool
-    is_paused_for_focus: bool = False
-    focus_status: str = ""
 
 
 @dataclass(frozen=True)
@@ -108,7 +96,6 @@ class GlobalEscListener:
     def __init__(self, stop_event: threading.Event) -> None:
         self._stop_event = stop_event
         self._listener: Any = None
-        self.is_active: bool = False
 
     def __enter__(self) -> GlobalEscListener:
         try:
@@ -124,10 +111,8 @@ class GlobalEscListener:
             listener.daemon = True
             listener.start()
             self._listener = listener
-            self.is_active = bool(getattr(listener, "IS_TRUSTED", True))
         except Exception:
             self._listener = None
-            self.is_active = False
         return self
 
     def __exit__(
@@ -145,7 +130,7 @@ class GlobalEscListener:
 
 
 class SolverController:
-    """Shared controller managing solver execution, window focus safety, and interrupts."""
+    """Shared controller: waits for game window at start, sends PID-targeted clicks, handles ESC."""
 
     def __init__(
         self,
@@ -156,44 +141,65 @@ class SolverController:
         self.stub_solve_seconds = stub_solve_seconds
         self.dry_run_wait_seconds = dry_run_wait_seconds
         self._window_inspector = window_inspector
-        self._active_guard: Callable[[float], bool] | None = None
+        self.active_game_pid: int | None = None
 
-    def wait_until_safe(self, progress_ratio: float = 0.0) -> bool:
-        """Block while the game window is unfocused; return False if session was interrupted."""
-        if self._active_guard is not None:
-            return self._active_guard(progress_ratio)
-        return True
+    def send_click_to_pid(self, x: float, y: float, pid: int | None = None) -> None:
+        """Send a left mouse click directly to the game process PID via Quartz."""
+        target_pid = pid if pid is not None else self.active_game_pid
+        if target_pid is None:
+            return
+        import Quartz
 
-    def stub_solve_once(
+        point = (float(x), float(y))
+        Quartz.CGWarpMouseCursorPosition(point)
+        down = Quartz.CGEventCreateMouseEvent(
+            None, Quartz.kCGEventLeftMouseDown, point, Quartz.kCGMouseButtonLeft
+        )
+        up = Quartz.CGEventCreateMouseEvent(
+            None, Quartz.kCGEventLeftMouseUp, point, Quartz.kCGMouseButtonLeft
+        )
+        Quartz.CGEventPostToPid(target_pid, down)
+        Quartz.CGEventPostToPid(target_pid, up)
+
+    def stub_solve_once(self, stop_event: threading.Event) -> bool:
+        """Controller-level stub: simulates solving 1 game in 2.0s (or stops immediately on ESC)."""
+        return not stop_event.wait(timeout=max(0.01, self.stub_solve_seconds))
+
+    def _wait_to_start(
         self,
+        solver: BaseSolver,
         stop_event: threading.Event,
-        on_tick: Callable[[float], None] | None = None,
+        on_status: Callable[[int, str], None] | None,
     ) -> bool:
-        """Controller-level stub: simulates solving 1 game in `stub_solve_seconds` (default 2.0s).
-
-        Automatically pauses its timer whenever the game window loses focus.
-        """
-        duration = max(0.01, self.stub_solve_seconds)
-        accumulated = 0.0
-        step = min(0.05, duration / 10.0)
+        """Wait until the game is in front (if open), or 10s countdown for dry-run stub."""
+        wait_start = time.monotonic()
 
         while not stop_event.is_set():
-            ratio = min(1.0, accumulated / duration)
-            if not self.wait_until_safe(ratio):
-                return False
+            snap = self._window_inspector(solver.window_patterns)
+            self.active_game_pid = snap.game_pid
 
-            if accumulated >= duration:
-                if on_tick is not None:
-                    on_tick(1.0)
+            if snap.game_is_focused:
                 return True
 
-            if on_tick is not None:
-                on_tick(ratio)
+            if snap.game_is_running:
+                msg = (
+                    f"Waiting for {solver.game_title} in front "
+                    f"(PID {snap.game_pid}, current front: {snap.frontmost_app})..."
+                )
+            else:
+                remaining = self.dry_run_wait_seconds - (time.monotonic() - wait_start)
+                if remaining <= 0:
+                    return True
+                msg = (
+                    f"Game not open — open {solver.game_title} or starting stub dry-run "
+                    f"in {remaining:.1f}s..."
+                )
 
-            t0 = time.monotonic()
-            if stop_event.wait(timeout=step):
+            if on_status is not None:
+                on_status(0, msg)
+
+            if stop_event.wait(timeout=0.1):
                 return False
-            accumulated += time.monotonic() - t0
 
         return False
 
@@ -202,161 +208,44 @@ class SolverController:
         solver: BaseSolver,
         target_runs: int | None = None,
         stop_event: threading.Event | None = None,
-        on_progress: Callable[[RunProgress], None] | None = None,
+        on_status: Callable[[int, str], None] | None = None,
         enable_global_esc: bool = True,
         enforce_window_focus: bool = True,
     ) -> RunSummary:
-        """Run `solver` repeatedly until `target_runs` successes or interrupted via `stop_event`.
-
-        - If the target game is open on macOS, waits for its window to be focused and pauses
-          automatically whenever it loses focus.
-        - If the target game is not open at all, waits `dry_run_wait_seconds` (10.0s) after
-          pressing Enter so stub testing still works automatically.
-        """
+        """Wait for game in front (or 10s dry-run), then run `solver` until `target_runs` or ESC."""
         if stop_event is None:
             stop_event = threading.Event()
 
         start_time = time.monotonic()
         completed = 0
-        dry_run_unlocked = not enforce_window_focus
-        focus_label = "FOCUSED"
 
-        def _notify(
-            done_count: int,
-            attempt: int,
-            ratio: float,
-            global_active: bool,
-            paused: bool,
-            status_str: str,
-        ) -> None:
-            if on_progress is not None:
-                on_progress(
-                    RunProgress(
-                        solver=solver,
-                        completed_runs=done_count,
-                        target_runs=target_runs,
-                        current_attempt=attempt,
-                        attempt_progress=ratio,
-                        global_hotkey_active=global_active,
-                        is_paused_for_focus=paused,
-                        focus_status=status_str,
-                    )
-                )
-
-        def _ensure_focused_or_dry_run(
-            done_count: int,
-            attempt: int,
-            ratio: float,
-            global_active: bool,
-        ) -> bool:
-            nonlocal dry_run_unlocked, focus_label
-            if not enforce_window_focus:
-                focus_label = "BYPASSED (test mode)"
-                return not stop_event.is_set()
-
-            not_running_start: float | None = None
-
-            while not stop_event.is_set():
-                snap = self._window_inspector(solver.window_patterns)
-
-                if snap.game_is_focused:
-                    focus_label = f"FOCUSED ({solver.game_title} is active window)"
-                    return True
-
-                if snap.game_is_running:
-                    # Game is open on macOS, but another window (e.g., Terminal) is focused
-                    not_running_start = None
-                    msg = (
-                        f"PAUSED — Alt-Tab to {solver.game_title} "
-                        f"(current window: {snap.frontmost_app})"
-                    )
-                    focus_label = msg
-                    _notify(done_count, attempt, ratio, global_active, True, msg)
-                    if stop_event.wait(timeout=0.05):
-                        return False
-                    continue
-
-                # Game is not running on macOS at all
-                if dry_run_unlocked:
-                    focus_label = "DRY-RUN STUB (game not running — simulating)"
-                    return True
-
-                if not_running_start is None:
-                    not_running_start = time.monotonic()
-
-                elapsed_wait = time.monotonic() - not_running_start
-                remaining = self.dry_run_wait_seconds - elapsed_wait
-                if remaining <= 0:
-                    dry_run_unlocked = True
-                    focus_label = "DRY-RUN STUB (game not running — simulating)"
-                    return True
-
-                msg = (
-                    f"WAITING — Open/focus {solver.game_title}, or starting dry-run stub "
-                    f"in {remaining:.1f}s..."
-                )
-                focus_label = msg
-                _notify(done_count, attempt, ratio, global_active, True, msg)
-                if stop_event.wait(timeout=0.05):
-                    return False
-
-            return False
-
-        def _execute(global_active: bool) -> None:
+        def _execute() -> None:
             nonlocal completed
-            # Initial hand-off before game #1 starts
-            if not _ensure_focused_or_dry_run(0, 1, 0.0, global_active):
+            if enforce_window_focus and not self._wait_to_start(solver, stop_event, on_status):
                 return
 
+            mode = (
+                f"PID {self.active_game_pid}"
+                if self.active_game_pid is not None
+                else "dry-run stub"
+            )
             while not stop_event.is_set():
                 if target_runs is not None and completed >= target_runs:
                     break
 
-                attempt_num = completed + 1
-                current_done = completed
+                if on_status is not None:
+                    on_status(completed, f"Solving game #{completed + 1} ({mode})...")
 
-                def guard_fn(
-                    ratio: float,
-                    done_snap: int = current_done,
-                    att_snap: int = attempt_num,
-                ) -> bool:
-                    return _ensure_focused_or_dry_run(done_snap, att_snap, ratio, global_active)
-
-                self._active_guard = guard_fn
-
-                def handle_tick(
-                    progress_ratio: float,
-                    done_snapshot: int = current_done,
-                    attempt: int = attempt_num,
-                ) -> None:
-                    _notify(
-                        done_snapshot,
-                        attempt,
-                        progress_ratio,
-                        global_active,
-                        False,
-                        focus_label,
-                    )
-
-                handle_tick(0.0)
-                solved = solver.solve_once(
-                    controller=self,
-                    stop_event=stop_event,
-                    on_tick=handle_tick,
-                )
-                self._active_guard = None
-
-                if solved and not stop_event.is_set():
+                if solver.solve_once(self, stop_event) and not stop_event.is_set():
                     completed += 1
-                    _notify(completed, attempt_num, 1.0, global_active, False, focus_label)
                 else:
                     break
 
         if enable_global_esc:
-            with GlobalEscListener(stop_event) as esc_listener:
-                _execute(esc_listener.is_active)
+            with GlobalEscListener(stop_event):
+                _execute()
         else:
-            _execute(False)
+            _execute()
 
         elapsed = time.monotonic() - start_time
         interrupted = stop_event.is_set() or (

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from solvers.base import BaseSolver
@@ -33,7 +32,5 @@ class SigmarsGardenSolver(BaseSolver):
         self,
         controller: SolverController,
         stop_event: threading.Event,
-        on_tick: Callable[[float], None] | None = None,
     ) -> bool:
-        # Stubbed at the controller level: simulates a 2-second solve
-        return controller.stub_solve_once(stop_event=stop_event, on_tick=on_tick)
+        return controller.stub_solve_once(stop_event)
