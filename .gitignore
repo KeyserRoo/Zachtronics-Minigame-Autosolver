@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+.venv/
+.check-stamp
+*.py[cod]
+.DS_Store
+docs.md
