@@ -2,36 +2,72 @@
 
 Are you achievement hunter? Do you love zachtronics games? Are you tired after 20 minigames while completing only 3? You have come to the right place, welcome to my ultimate collection of zachtronics minigame autosolvers!
 
+This project is designed as a **growing, modular collection** of automated Zachtronics minigame solvers sharing a single macOS window controller, vision/input layer, session logger, and interactive terminal menu—starting with **Shenzhen Solitaire** as the first of many.
+
 ---
 
-## Requirements & Platform
+## Supported Minigames
 
-- **macOS only**: Uses macOS Quartz (`CGWindowListCopyWindowInfo` and `CGEventPostToPid`) to detect the active game window and send mouse inputs directly to the game process PID.
+| Parent Game | Minigame | Status | Notes |
+| :--- | :--- | :---: | :--- |
+| **SHENZHEN I/O** | *Shenzhen Solitaire* | ✅ **Working** | Full board vision, weighted A* solver, closed-loop move verification, automatic `NEW GAME` |
+| **Opus Magnum** | *Sigmar's Garden* | 🚧 **Planned** | Registered in menu (currently dry-run stub) |
+| *More Zachtronics games* | *Coming soon* | 🗓️ **Roadmap** | Architecture is built to drop in isolated solvers under `src/solvers/` |
+
+---
+
+## Requirements & OS Constraints
+
+- **macOS only**: Built specifically around macOS Quartz (`CGWindowListCopyWindowInfo`, `CGEventPost` via `kCGHIDEventTap`) and `mss` screen capture. Windows and Linux are **not** supported.
 - **Python 3.10+**
-- **`make`** *(strongly recommended)*: Handles virtual environment creation (`.venv`), dependency installation, incremental linting/type-checking, and launching automatically.
+- **`make`** *(strongly recommended)*: Automatically creates `.venv/`, installs dependencies from `pyproject.toml`, runs incremental `ruff` / `mypy --strict` checks, and launches the interactive menu.
+- **macOS Privacy Permissions** *(required for your terminal app, e.g., Ghostty, Terminal, iTerm2)*:
+  1. **Screen & System Audio Recording**: `System Settings → Privacy & Security → Screen & System Audio Recording` — enables reading the game board from the screen.
+  2. **Accessibility**: `System Settings → Privacy & Security → Accessibility` — enables sending mouse clicks and drags to the game.
+  3. **Fully quit (`Cmd+Q`) and reopen your terminal app** after toggling either permission so macOS applies the change. *(If a permission was already checked from an older version, toggle it off and back on, then restart the terminal.)*
 
 ---
 
-## Quick Start
+## Resolution & Display Support
 
-Run from the terminal using `make`:
+- **Dynamic resolution & aspect ratio**: Solvers detect the game board dynamically on screen (for example, Shenzhen Solitaire locates the dark-green felt board directly and maps normalized coordinates back to live logical macOS screen points). This makes it independent of monitor aspect ratio (16:9, 16:10, MacBook notch displays, ultrawide), Retina scaling, and fullscreen vs. windowed mode.
+- **Recommended resolution**: **Native fullscreen or ≥ 1280×800** (tested live at `2048×1330` fullscreen and verified across `0.5×`–`2.0×` resizes from `1024×665` up to `4096×2660`). Higher resolutions keep card corner glyphs crisper and recognition margins widest.
 
-```bash
-make
-# or:
-make run
-```
+---
 
-*(On the first run, `make` automatically creates `.venv/` and installs all dependencies from `pyproject.toml`. Subsequent launches are instant.)*
+## How to Use
 
-You can also double-click **`start.command`** in Finder on macOS.
+1. Launch the interactive menu from your terminal:
+   ```bash
+   make
+   # or:
+   make run
+   ```
+   *(First run automatically creates `.venv/` and installs all dependencies. You can also double-click **`start.command`** in Finder.)*
+2. **Select a Minigame**: Use `↑`/`↓` (or number keys) and press `Enter`.
+3. **Set Target Finishes**: Type how many wins you want (e.g., `100`), or leave blank and press `Enter` for **Unlimited (`∞`)**.
+4. **Switch to the Game**: Open the minigame inside the Zachtronics game and `Cmd+Tab` into the game window. The solver waits until the game window is focused, reads the board, computes a winning sequence, and plays automatically.
+5. **Stop Anytime**: `Cmd+Tab` away from the game window (every mouse action is focus-guarded and immediately aborts if the game loses focus), then press **`ESC`**, **`Q`**, or **`Ctrl+C`** in the terminal to return to the selector menu.
 
-### How It Works
+### Session Logs
+Each launch writes diagnostic logs to `logs_YYYYMMDD_HHMMSS.log` in the project directory (gitignored), with a `=== === === === ===` banner separating each session inside the same launch.
 
-1. **Select a Minigame**: Use `↑`/`↓` arrow keys (or number keys) in the terminal menu and press `Enter`.
-2. **Set Target Finishes**: Enter how many games you want the solver to win (e.g. `100`), or leave blank and press `Enter` for **Unlimited (`∞`)**.
-3. **Focus the Game**: `Cmd+Tab` into the open Zachtronics game window—the solver waits until the game window is in front before starting.
-4. **Stop Anytime**: Since clicks are sent only to the game's PID, you can safely `Cmd+Tab` back to the terminal and press **`ESC`**, **`Q`**, or **`Ctrl+C`** to stop the solver and return to the level selector menu.
+---
+
+## What It Can & Can't Do
+
+### What It Can Do
+- **Solve full games hands-free**: Play 1 game, 100 games for achievements, or run indefinitely (`∞`), automatically clicking `NEW GAME` after wins and skipping the rare unsolvable deal.
+- **Start from any point**: Works from a fresh deal, an empty post-win board, or even an in-progress mid-game board.
+- **Closed-loop self-healing (Shenzhen Solitaire)**: Verifies the board after every move against the expected post-move state (including automatic foundation/flower cascades), retries a slower drag if an input fails to register, and replans mid-game in milliseconds if the board ever diverges.
+- **Focus-guarded input safety**: Checks that the target game window is frontmost before every click and drag so it never clicks into other apps if you `Cmd+Tab` away.
+- **Dry-run mode**: If the target game isn't open, waits 10 seconds and runs a harmless stub so you can test the UI without launching a game.
+
+### What It Can't Do
+- **Not cross-platform**: Does not run on Windows or Linux (macOS Quartz/HID APIs only).
+- **Cannot run in the background / minimized**: Because Zachtronics games (Mono/SDL2) require real focus + cursor events and visible frames for screen capture, the game must remain **visible and focused** while the bot plays—don't move the mouse or cover the board with overlays/popups during a solve.
+- **Cannot bypass missing macOS permissions**: Without both **Screen Recording** and **Accessibility** granted to your terminal app, macOS silently hides the game window or drops synthetic mouse input.
+- **Not a memory-hacking / cheat tool**: It only sees pixels and sends mouse inputs like a human player; it does not patch game files or read process memory.
 
 ---
 
