@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from solvers.base import BaseSolver
+from solvers.molek import MolekSolitaireSolver
 from solvers.shenzhen import ShenzhenSolitaireSolver
 from solvers.sigmar import SigmarsGardenSolver
 
@@ -8,4 +9,5 @@ from solvers.sigmar import SigmarsGardenSolver
 SOLVERS: tuple[BaseSolver, ...] = (
     ShenzhenSolitaireSolver(),
     SigmarsGardenSolver(),
+    MolekSolitaireSolver(),
 )

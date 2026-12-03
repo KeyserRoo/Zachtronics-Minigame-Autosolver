@@ -41,7 +41,7 @@ class _StubSolver(BaseSolver):
 
 def test_explicit_solver_registry() -> None:
     titles = [s.game_title for s in SOLVERS]
-    assert titles == ["SHENZHEN I/O", "Opus Magnum"]
+    assert titles == ["SHENZHEN I/O", "Opus Magnum", "MOLEK-SYNTEZ"]
 
 
 def test_controller_finite_runs() -> None:
