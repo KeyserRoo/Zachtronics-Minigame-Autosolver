@@ -32,14 +32,24 @@ def _init_colors() -> None:
     curses.init_pair(4, curses.COLOR_YELLOW, -1)
 
 
-def _select_solver_screen(
-    stdscr: curses.window,
+def _group_solvers_by_game(
     solvers: Sequence[BaseSolver],
+) -> list[tuple[str, list[BaseSolver]]]:
+    """Group solvers by parent `game_title` while preserving registration order."""
+    grouped: dict[str, list[BaseSolver]] = {}
+    for solver in solvers:
+        grouped.setdefault(solver.game_title, []).append(solver)
+    return list(grouped.items())
+
+
+def _select_game_group_screen(
+    stdscr: curses.window,
+    groups: Sequence[tuple[str, list[BaseSolver]]],
     selected_idx: int,
     last_summary: RunSummary | None,
-) -> tuple[int, BaseSolver | None]:
-    """Render the arrow-key level selector and return (new_idx, chosen_solver_or_None_to_quit)."""
-    total_items = len(solvers) + 1  # +1 for Quit
+) -> tuple[int, tuple[str, list[BaseSolver]] | None]:
+    """Render the main game selector (one entry per parent game; submenu indicator when >1)."""
+    total_items = len(groups) + 1  # +1 for Quit
     stdscr.nodelay(False)
     stdscr.timeout(100)
 
@@ -56,7 +66,7 @@ def _select_solver_screen(
             stdscr,
             2,
             2,
-            "Use [↑/↓] to select a game, [ENTER] to configure runs, or [Q/ESC] to quit.",
+            "Use [↑/↓] to select a game, [ENTER] to continue, or [Q/ESC] to quit.",
         )
 
         row = 4
@@ -71,17 +81,21 @@ def _select_solver_screen(
             )
             row += 2
 
-        _safe_addstr(stdscr, row, 2, "Select Minigame Solver:", curses.A_BOLD)
+        _safe_addstr(stdscr, row, 2, "Select Game:", curses.A_BOLD)
         row += 2
 
-        for idx, solver in enumerate(solvers):
+        for idx, (game_title, game_solvers) in enumerate(groups):
             is_sel = idx == selected_idx
             prefix = " ▶ " if is_sel else "   "
-            label = f"{prefix}{idx + 1}. {solver.display_name} "
+            if len(game_solvers) == 1:
+                text = game_solvers[0].display_name
+            else:
+                text = f"{game_title} ({len(game_solvers)} options) ▸"
+            label = f"{prefix}{idx + 1}. {text} "
             attr = curses.color_pair(2) | curses.A_BOLD if is_sel else curses.A_NORMAL
             _safe_addstr(stdscr, row + idx, 2, label, attr)
 
-        quit_idx = len(solvers)
+        quit_idx = len(groups)
         is_quit_sel = selected_idx == quit_idx
         quit_prefix = " ▶ " if is_quit_sel else "   "
         quit_attr = curses.color_pair(2) | curses.A_BOLD if is_quit_sel else curses.A_DIM
@@ -100,12 +114,74 @@ def _select_solver_screen(
             return selected_idx, None
         elif ord("1") <= ch <= ord("9"):
             num_idx = ch - ord("1")
-            if num_idx < len(solvers):
-                return num_idx, solvers[num_idx]
+            if num_idx < len(groups):
+                return num_idx, groups[num_idx]
         elif ch in (curses.KEY_ENTER, 10, 13):
             if selected_idx == quit_idx:
                 return selected_idx, None
-            return selected_idx, solvers[selected_idx]
+            return selected_idx, groups[selected_idx]
+
+
+def _select_subsolver_screen(
+    stdscr: curses.window,
+    game_title: str,
+    game_solvers: Sequence[BaseSolver],
+) -> BaseSolver | None:
+    """Render a submenu for games with multiple minigames or modes (`None` to go back)."""
+    selected_idx = 0
+    total_items = len(game_solvers) + 1  # +1 for Back
+    stdscr.nodelay(False)
+    stdscr.timeout(100)
+
+    while True:
+        stdscr.erase()
+        _safe_addstr(
+            stdscr,
+            1,
+            2,
+            f"SELECT MODE / MINIGAME: {game_title}",
+            curses.color_pair(1) | curses.A_BOLD,
+        )
+        _safe_addstr(
+            stdscr,
+            2,
+            2,
+            "Use [↑/↓] to select an option, [ENTER] to configure runs, or [ESC] to go back.",
+        )
+
+        row = 4
+        for idx, solver in enumerate(game_solvers):
+            is_sel = idx == selected_idx
+            prefix = " ▶ " if is_sel else "   "
+            label = f"{prefix}{idx + 1}. {solver.minigame_name} "
+            attr = curses.color_pair(2) | curses.A_BOLD if is_sel else curses.A_NORMAL
+            _safe_addstr(stdscr, row + idx, 2, label, attr)
+
+        back_idx = len(game_solvers)
+        is_back_sel = selected_idx == back_idx
+        back_prefix = " ▶ " if is_back_sel else "   "
+        back_attr = curses.color_pair(2) | curses.A_BOLD if is_back_sel else curses.A_DIM
+        _safe_addstr(stdscr, row + back_idx + 1, 2, f"{back_prefix}Back ", back_attr)
+
+        stdscr.refresh()
+
+        ch = stdscr.getch()
+        if ch == -1:
+            continue
+        if ch in (curses.KEY_UP, ord("k"), ord("K")):
+            selected_idx = (selected_idx - 1) % total_items
+        elif ch in (curses.KEY_DOWN, ord("j"), ord("J")):
+            selected_idx = (selected_idx + 1) % total_items
+        elif ch in (ord("q"), ord("Q"), 27):
+            return None
+        elif ord("1") <= ch <= ord("9"):
+            num_idx = ch - ord("1")
+            if num_idx < len(game_solvers):
+                return game_solvers[num_idx]
+        elif ch in (curses.KEY_ENTER, 10, 13):
+            if selected_idx == back_idx:
+                return None
+            return game_solvers[selected_idx]
 
 
 def _prompt_target_runs(
@@ -267,19 +343,32 @@ def run_interactive_selector(
             pass
         _init_colors()
 
+        groups = _group_solvers_by_game(solvers)
         selected_idx = 0
         last_summary: RunSummary | None = None
 
         while True:
             try:
-                selected_idx, chosen_solver = _select_solver_screen(
-                    stdscr, solvers, selected_idx, last_summary
+                selected_idx, chosen_group = _select_game_group_screen(
+                    stdscr, groups, selected_idx, last_summary
                 )
             except KeyboardInterrupt:
                 break
 
-            if chosen_solver is None:
+            if chosen_group is None:
                 break
+
+            game_title, game_solvers = chosen_group
+            if len(game_solvers) == 1:
+                chosen_solver: BaseSolver | None = game_solvers[0]
+            else:
+                try:
+                    chosen_solver = _select_subsolver_screen(stdscr, game_title, game_solvers)
+                except KeyboardInterrupt:
+                    continue
+
+            if chosen_solver is None:
+                continue
 
             try:
                 confirmed, target_runs = _prompt_target_runs(stdscr, chosen_solver)
@@ -289,8 +378,6 @@ def run_interactive_selector(
             if not confirmed:
                 continue
 
-            last_summary = _run_solver_screen(
-                stdscr, controller, chosen_solver, target_runs
-            )
+            last_summary = _run_solver_screen(stdscr, controller, chosen_solver, target_runs)
 
     curses.wrapper(_curses_main)

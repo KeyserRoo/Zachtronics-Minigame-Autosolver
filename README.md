@@ -2,7 +2,7 @@
 
 Are you achievement hunter? Do you love zachtronics games? Are you tired after 20 minigames while completing only 3? You have come to the right place, welcome to my ultimate collection of zachtronics minigame autosolvers!
 
-This project is designed as a **growing, modular collection** of automated Zachtronics minigame solvers sharing a single macOS window controller, vision/input layer, session logger, and interactive terminal menu (`v1.2.0`).
+This project is designed as a **growing, modular collection** of automated Zachtronics minigame solvers sharing a single macOS window controller, vision/input layer, session logger, and interactive terminal menu with automatic per-game submenus (`v1.3.0`).
 
 ---
 
@@ -13,7 +13,8 @@ This project is designed as a **growing, modular collection** of automated Zacht
 | **SHENZHEN I/O** | *Shenzhen Solitaire* | ✅ **Working** | Dynamic green-felt board vision, weighted A* solver, closed-loop drag verification, automatic `NEW GAME` |
 | **Opus Magnum** | *Sigmar's Garden* | ✅ **Working** | Dynamic 91-hex board vision (14 lit & faded marble templates + exact 55-marble deck assignment), bitmask DFS solver, closed-loop click verification, automatic `NEW GAME` |
 | **MOLEK-SYNTEZ** | *Solitaire* | ✅ **Working** | Dynamic button-bar anchor vision (1-bit rank templates + inverted cheated-card detection + `VICTORY` overlay), weighted A* solver with strategic cheating, closed-loop click verification, automatic `NEW GAME` |
-| *More Zachtronics games* | *Coming soon* | 🗓️ **Roadmap** | Architecture is built to drop in isolated solvers under `src/solvers/` |
+| **U.V.S. Nirmana** | *Eternal Solitaire* | ✅ **Working** | Dynamic central `SCORE`-disc anchor vision (phase-invariant 1-bit single & multi-digit OCR, crimson peril-ring & teal glow detection), multi-alpha high-score beam search (regularly 105–120+ pts), closed-loop sowing/capture verification |
+| *More Zachtronics games* | *Coming soon* | 🗓️ **Roadmap** | Architecture is built to drop in isolated solvers under `src/solvers/` (with automatic per-game submenus for collections like Last Call BBS) |
 
 ---
 
@@ -31,7 +32,7 @@ This project is designed as a **growing, modular collection** of automated Zacht
 
 ## Resolution & Display Support
 
-- **Dynamic resolution & aspect ratio**: Solvers detect each game board dynamically on screen (Shenzhen Solitaire locates the dark-green felt board; Sigmar's Garden locates the warm-beige hexagonal board; MOLEK-SYNTEZ anchors to the bottom button bar with uniform pixel scaling) and map normalized coordinates back to live logical macOS screen points. This makes them independent of monitor aspect ratio (16:9, 16:10, MacBook notch displays, ultrawide), Retina scaling, and fullscreen vs. windowed mode.
+- **Dynamic resolution & aspect ratio**: Solvers detect each game board dynamically on screen (Shenzhen Solitaire locates the dark-green felt board; Sigmar's Garden locates the warm-beige hexagonal board; MOLEK-SYNTEZ anchors to the bottom button bar; Eternal Solitaire locates the central `SCORE` medallion disc) and map normalized coordinates back to live logical macOS screen points. This makes them independent of monitor aspect ratio (16:9, 16:10, MacBook notch displays, ultrawide), Retina scaling, and fullscreen vs. windowed mode.
 - **Recommended resolution**: **Native fullscreen or ≥ 1280×800** (tested live at `2048×1330` fullscreen and verified across `0.5×`–`2.0×` resizes from `1024×665` up to `4096×2660`). Higher resolutions keep card glyphs and marble symbols crisper with the widest recognition margins.
 
 ---
@@ -60,7 +61,7 @@ Each launch writes diagnostic logs to `logs_YYYYMMDD_HHMMSS.log` in the project 
 ### What It Can Do
 - **Solve full games hands-free**: Play 1 game, 100 games for achievements, or run indefinitely (`∞`), automatically clicking `NEW GAME` after wins and skipping the rare unsolvable deal.
 - **Start from any point**: Works from a fresh deal, an empty post-win board, or even an in-progress mid-game board.
-- **Closed-loop self-healing**: All solvers verify the live board after every move against the expected post-move state (Shenzhen auto-move cascades, Sigmar's 91-bit occupancy mask, MOLEK-SYNTEZ stack collapses and cheated cards), automatically retry missed drags/clicks cleanly (slower drag for Shenzhen, `A → B → A` selection-safe retry for Sigmar, margin-deselect retry for MOLEK-SYNTEZ), and replan mid-game in milliseconds if the board ever diverges.
+- **Closed-loop self-healing**: All solvers verify the live board after every move against the expected post-move state (Shenzhen auto-move cascades, Sigmar's 91-bit occupancy mask, MOLEK-SYNTEZ stack collapses and cheated cards, Eternal Solitaire 12-pit counts, peril state, and lingering sowing/capture glows), automatically retry missed drags/clicks cleanly, and replan mid-game if the board ever diverges.
 - **Focus-guarded input safety**: Checks that the target game window is frontmost before every click and drag so it never clicks into other apps if you `Cmd+Tab` away.
 - **Dry-run mode**: If the target game isn't open, waits 10 seconds and runs a harmless stub so you can test the UI without launching a game.
 

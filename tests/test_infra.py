@@ -20,6 +20,7 @@ from controller import (
 from log_utils import SESSION_BANNER, AutosolverFileHandler, configure_session_logging
 from solvers import SOLVERS
 from solvers.base import BaseSolver
+from ui import _group_solvers_by_game
 
 
 class _StubSolver(BaseSolver):
@@ -41,7 +42,29 @@ class _StubSolver(BaseSolver):
 
 def test_explicit_solver_registry() -> None:
     titles = [s.game_title for s in SOLVERS]
-    assert titles == ["SHENZHEN I/O", "Opus Magnum", "MOLEK-SYNTEZ"]
+    assert titles == [
+        "SHENZHEN I/O",
+        "Opus Magnum",
+        "MOLEK-SYNTEZ",
+        "U.V.S. Nirmana",
+    ]
+
+
+def test_ui_groups_solvers_by_game_title() -> None:
+    groups = _group_solvers_by_game(SOLVERS)
+    assert [title for title, _ in groups] == [
+        "SHENZHEN I/O",
+        "Opus Magnum",
+        "MOLEK-SYNTEZ",
+        "U.V.S. Nirmana",
+    ]
+    assert all(len(items) == 1 for _, items in groups)
+
+    # Also verify submenu grouping when multiple solvers share a parent game title.
+    multi_groups = _group_solvers_by_game([_StubSolver(), _StubSolver(), SOLVERS[1]])
+    assert [title for title, _ in multi_groups] == ["SHENZHEN I/O", "Opus Magnum"]
+    assert len(multi_groups[0][1]) == 2
+    assert len(multi_groups[1][1]) == 1
 
 
 def test_controller_finite_runs() -> None:
